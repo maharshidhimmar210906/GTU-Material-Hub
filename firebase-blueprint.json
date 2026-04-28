@@ -1,0 +1,48 @@
+{
+  "entities": {
+    "Interaction": {
+      "title": "Interaction",
+      "description": "User submissions or requests for materials",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["submit", "request"],
+          "description": "The type of interaction"
+        },
+        "subject": {
+          "type": "string",
+          "description": "The subject name or reference"
+        },
+        "message": {
+          "type": "string",
+          "description": "The user's message"
+        },
+        "fileLink": {
+          "type": "string",
+          "description": "The link to the uploaded file (for submissions)"
+        },
+        "targetMaterial": {
+          "type": "string",
+          "description": "The specific material being requested"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp of the interaction"
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "The email of the user (if authenticated)"
+        }
+      },
+      "required": ["type", "subject", "message", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/interactions/{interactionId}": {
+      "schema": "Interaction",
+      "description": "Collection of all user interactions"
+    }
+  }
+}

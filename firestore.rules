@@ -1,0 +1,32 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isInteractionValid(data) {
+      return data.keys().hasAll(['type', 'subject', 'message', 'createdAt']) &&
+             data.type in ['submit', 'request'] &&
+             data.subject is string && data.subject.size() <= 200 &&
+             data.message is string && data.message.size() <= 2000 &&
+             data.createdAt == request.time;
+    }
+
+    match /interactions/{interactionId} {
+      allow create: if isInteractionValid(request.resource.data);
+      // Admin can read (hardcoded for demo purposes as per instructions)
+      allow read: if isSignedIn() && request.auth.token.email == 'maharshidhimmar21@gmail.com';
+    }
+  }
+}

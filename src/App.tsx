@@ -21,7 +21,45 @@ import {
   Send,
   ShieldCheck
 } from "lucide-react";
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import { collection, addDoc, serverTimestamp } from "firebase/firestore";
+import { db, auth, googleProvider, signInWithPopup } from "./lib/firebase";
+import { onAuthStateChanged, User } from "firebase/auth";
+
+enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+  }
+}
+
+function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+    },
+    operationType,
+    path
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
 
 interface FileResource {
   id: string;
@@ -96,23 +134,54 @@ const SUBJECTS: Subject[] = [
 ];
 
 export default function App() {
+  const [user, setUser] = useState<User | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isContributeModalOpen, setIsContributeModalOpen] = useState(false);
   const [activeSubject, setActiveSubject] = useState<Subject | null>(null);
   const [formType, setFormType] = useState<"request" | "submit">("submit");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [formState, setFormState] = useState({
     subject: "",
     message: "",
     fileLink: ""
   });
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  useEffect(() => {
+    return onAuthStateChanged(auth, (u) => setUser(u));
+  }, []);
+
+  const handleLogin = async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (error) {
+      console.error("Login failed", error);
+    }
+  };
+
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Background submission logic to maharshidhimmar21@gmail.com
-    console.log(`${formType === "submit" ? "Submission" : "Request"} received:`, formState);
-    alert(`Thank you! Your ${formType === "submit" ? "contribution" : "request"} has been sent privately to the admin.`);
-    setIsContributeModalOpen(false);
-    setFormState({ subject: "", message: "", fileLink: "" });
+    setIsSubmitting(true);
+    
+    const path = 'interactions';
+    try {
+      await addDoc(collection(db, path), {
+        type: formType,
+        subject: formState.subject,
+        message: formState.message,
+        fileLink: formType === "submit" ? formState.fileLink : "",
+        createdAt: serverTimestamp(),
+        userEmail: user?.email || "anonymous"
+      });
+      
+      alert(`Thank you! Your ${formType === "submit" ? "contribution" : "request"} has been recorded securely.`);
+      setIsContributeModalOpen(false);
+      setFormState({ subject: "", message: "", fileLink: "" });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+      alert("Something went wrong. Please try again or check your connection.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -147,8 +216,21 @@ export default function App() {
               className="text-sm font-semibold text-purple-400 hover:text-purple-300 transition-colors flex items-center gap-2"
             >
               <Upload size={16} />
-              Contribute Material
+              Contribute
             </button>
+            {user ? (
+              <div className="flex items-center gap-3 pl-4 border-l border-white/10">
+                <img src={user.photoURL || ""} alt="" className="w-8 h-8 rounded-full border border-white/20" />
+                <button onClick={() => auth.signOut()} className="text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-white">Sign Out</button>
+              </div>
+            ) : (
+              <button 
+                onClick={handleLogin}
+                className="text-xs font-bold text-slate-400 hover:text-white transition-colors"
+              >
+                Sign In
+              </button>
+            )}
           </div>
 
           <button 
@@ -443,6 +525,19 @@ export default function App() {
                     <X size={32} />
                   </button>
                 </div>
+
+                {/* Login hint if not logged in */}
+                {!user && (
+                  <div className="mb-8 p-4 bg-purple-500/5 border border-purple-500/10 rounded-2xl flex items-center justify-between gap-4">
+                    <p className="text-xs text-slate-400 font-medium italic">Login optionally to track your contributions.</p>
+                    <button 
+                      onClick={handleLogin}
+                      className="text-[10px] font-black uppercase tracking-widest text-purple-400 hover:text-white"
+                    >
+                      Login with Google
+                    </button>
+                  </div>
+                )}
                 
                 <p className="text-slate-400 text-sm leading-relaxed font-bold mb-12 border-l-2 border-purple-500/50 pl-6">
                   Protecting your identity while building a knowledge base. Your message travels through a secure proxy to the administrator.
@@ -500,12 +595,13 @@ export default function App() {
                   
                   <button 
                     type="submit"
-                    className={`w-full flex items-center justify-center gap-4 py-7 rounded-[32px] font-black text-2xl hover:opacity-90 shadow-2xl transition-all active:scale-95 ${
+                    disabled={isSubmitting}
+                    className={`w-full flex items-center justify-center gap-4 py-7 rounded-[32px] font-black text-2xl hover:opacity-90 shadow-2xl transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed ${
                       formType === "submit" ? "bg-gradient-to-r from-purple-600 to-blue-600 text-white shadow-purple-900/40" : "bg-white text-slate-900 shadow-white/5"
                     }`}
                   >
-                    <Send size={28} />
-                    {formType === "submit" ? "Submit Material" : "Dispatch Request"}
+                    <Send size={28} className={isSubmitting ? "animate-pulse" : ""} />
+                    {isSubmitting ? "Sending..." : (formType === "submit" ? "Submit Material" : "Dispatch Request")}
                   </button>
                 </form>
               </div>
